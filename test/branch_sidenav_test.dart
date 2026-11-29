@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:safaeh/safaeh.dart';
@@ -125,6 +126,40 @@ void main() {
     expect(find.text('Personal Test'), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.text('Demo'), findsNothing);
+  });
+
+  testWidgets('long titles follow their script with a mirrored end inset', (
+    tester,
+  ) async {
+    for (final (uiDirection, title, titleDirection) in [
+      (TextDirection.rtl, 'Thailand & Vietnam in 21 days', TextDirection.ltr),
+      (TextDirection.ltr, 'رحلة طويلة إلى تايلاند وفيتنام', TextDirection.rtl),
+    ]) {
+      await tester.pumpWidget(
+        _host(
+          SafaehBranchSidenav(title: title, items: const []),
+          dir: uiDirection,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rail = tester.getRect(
+        find.byKey(const ValueKey('safaeh_branch_nav_rail')),
+      );
+      final titleFinder = find.text(title);
+      final text = tester.widget<Text>(titleFinder);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: titleFinder, matching: find.byType(RichText)),
+      );
+      final bounds = tester.getRect(titleFinder);
+      final rtl = uiDirection == TextDirection.rtl;
+
+      expect(text.textDirection, titleDirection);
+      expect(text.textAlign, rtl ? TextAlign.right : TextAlign.left);
+      expect(paragraph.didExceedMaxLines, isTrue);
+      expect(rtl ? rail.right - bounds.right : bounds.left - rail.left, 72);
+      expect(rtl ? bounds.left - rail.left : rail.right - bounds.right, 16);
+    }
   });
 
   testWidgets('collapsing morphs the width and keeps pinned rows', (

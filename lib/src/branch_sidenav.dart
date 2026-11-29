@@ -306,8 +306,14 @@ class SafaehBranchSidenav extends StatelessWidget {
                         ),
                 ),
                 Expanded(
-                  child: ClipRect(
-                    child: Opacity(opacity: compact ? 0 : 1, child: titleText),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 16),
+                    child: ClipRect(
+                      child: Opacity(
+                        opacity: compact ? 0 : 1,
+                        child: titleText,
+                      ),
+                    ),
                   ),
                 ),
               ],
