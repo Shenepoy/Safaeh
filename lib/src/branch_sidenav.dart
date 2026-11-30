@@ -25,6 +25,8 @@ class SafaehBranchNavItem {
     this.icon,
     this.selectedIcon,
     this.leading,
+    this.trailingIcon,
+    this.tooltip,
     this.subtitle,
     this.depth = 0,
     this.animateSelection = true,
@@ -42,6 +44,13 @@ class SafaehBranchNavItem {
 
   /// A custom mark (an avatar) used instead of [icon].
   final Widget? leading;
+
+  /// A decorative cue at the end of the row. In compact mode it sits at the
+  /// lower trailing corner of the leading mark.
+  final IconData? trailingIcon;
+
+  /// An optional action description for the row's tooltip and semantics.
+  final String? tooltip;
   final String? subtitle;
   final int depth;
 
@@ -464,8 +473,9 @@ class _BranchTile extends StatelessWidget {
     final mark =
         item.leading ??
         Icon(selected ? (item.selectedIcon ?? item.icon) : item.icon);
+    final trailingIcon = item.trailingIcon;
     return Tooltip(
-      message: item.label,
+      message: item.tooltip ?? item.label,
       // A row that acts on a hold keeps the press: a touch long press would
       // otherwise show the tooltip and cancel the hold. Hover still shows it.
       triggerMode: item.onPressChanged == null
@@ -513,11 +523,20 @@ class _BranchTile extends StatelessWidget {
                         children: [
                           SizedBox(
                             width: 40,
-                            child: Center(
-                              child: IconTheme(
-                                data: IconThemeData(color: foreground),
-                                child: mark,
-                              ),
+                            child: IconTheme(
+                              data: IconThemeData(color: foreground),
+                              child: compact && trailingIcon != null
+                                  ? Stack(
+                                      children: [
+                                        Center(child: mark),
+                                        PositionedDirectional(
+                                          end: 0,
+                                          bottom: 0,
+                                          child: Icon(trailingIcon, size: 12),
+                                        ),
+                                      ],
+                                    )
+                                  : Center(child: mark),
                             ),
                           ),
                           Expanded(
@@ -562,12 +581,12 @@ class _BranchTile extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (expanded &&
+                          if ((trailingIcon != null || expanded) &&
                               !compact &&
                               constraints.maxWidth >=
                                   compactWidth + effectiveIndent + 18)
                             Icon(
-                              Icons.expand_more,
+                              trailingIcon ?? Icons.expand_more,
                               size: 18,
                               color: foreground,
                             ),
@@ -636,8 +655,9 @@ class _BranchTile extends StatelessWidget {
 ///
 /// It draws top down within [slot] of the whole draw, so across rows the
 /// line flows from the parent into the selection, and retracts bottom up
-/// when the path moves away. The whole draw takes one and a half times the
-/// rail's motion; reduced motion makes it instant.
+/// when the path moves away. Drawing takes one and a half times the rail's
+/// motion. Retraction fits within the row exit so the connector does not
+/// outlive the branch; reduced motion makes both instant.
 class _PathLine extends StatefulWidget {
   const _PathLine({
     required this.aboveIndent,
@@ -675,8 +695,6 @@ class _PathLineState extends State<_PathLine> with TickerProviderStateMixin {
   late _PieceShape? _belowShape = widget.belowShape;
   late (double, double) _slot = widget.slot;
 
-  Duration get _total => widget.duration * 1.5;
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -695,7 +713,7 @@ class _PathLineState extends State<_PathLine> with TickerProviderStateMixin {
   /// this piece's turn comes: drawing top down, retracting bottom up. A row
   /// rebuilt late (the list shifted) catches up at once.
   void _show(AnimationController c, bool show, {required bool top}) {
-    final total = _total;
+    final total = show ? widget.duration * 1.5 : widget.duration;
     final (begin, end) = _slot;
     final mid = (begin + end) / 2;
     final piece = total * ((end - begin) / 2);

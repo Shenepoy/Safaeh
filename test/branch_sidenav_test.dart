@@ -66,6 +66,42 @@ void main() {
     expect(expense - expenses, 16);
   });
 
+  testWidgets('trailing icons follow the rail direction at both widths', (
+    tester,
+  ) async {
+    for (final direction in TextDirection.values) {
+      for (final collapsed in [false, true]) {
+        await tester.pumpWidget(
+          _host(
+            SafaehBranchSidenav(
+              title: 'Expenses',
+              collapsed: collapsed,
+              items: [
+                SafaehBranchNavItem(
+                  id: _groups,
+                  label: 'Groups',
+                  icon: Icons.circle_outlined,
+                  trailingIcon: Icons.arrow_back,
+                  tooltip: 'Back to Groups',
+                  onTap: () {},
+                ),
+              ],
+            ),
+            dir: direction,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final arrow = find.byIcon(Icons.arrow_back);
+        final mark = find.byIcon(Icons.circle_outlined);
+        final dx = tester.getCenter(arrow).dx - tester.getCenter(mark).dx;
+        expect(dx, direction == TextDirection.ltr ? isPositive : isNegative);
+        expect(tester.getSize(arrow).width, collapsed ? 12 : 18);
+        expect(find.byTooltip('Back to Groups'), findsOneWidget);
+      }
+    }
+  });
+
   testWidgets('a selected depth-2 row expands its parent', (tester) async {
     await tester.pumpWidget(
       _host(_nav(inList: true, withExpense: true, selected: _expense)),
