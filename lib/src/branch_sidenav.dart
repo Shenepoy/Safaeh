@@ -10,6 +10,9 @@ import 'rtl.dart';
 import 'theme.dart';
 import 'user_text.dart';
 
+const _branchRowCurve = Curves.easeInOutCubic;
+final _branchExitCurve = _branchRowCurve.flipped;
+
 /// One row of a [SafaehBranchSidenav].
 ///
 /// [id] identifies the row across rebuilds: a row whose id stays keeps its
@@ -25,6 +28,8 @@ class SafaehBranchNavItem {
     this.icon,
     this.selectedIcon,
     this.leading,
+    this.trailingIcon,
+    this.tooltip,
     this.subtitle,
     this.depth = 0,
     this.animateSelection = true,
@@ -42,10 +47,17 @@ class SafaehBranchNavItem {
 
   /// A custom mark (an avatar) used instead of [icon].
   final Widget? leading;
+
+  /// A decorative cue that moves from the end of the row to the lower
+  /// trailing corner of the leading mark as the rail collapses.
+  final IconData? trailingIcon;
+
+  /// An optional action description for the row's tooltip and semantics.
+  final String? tooltip;
   final String? subtitle;
   final int depth;
 
-  /// False makes the selection fill switch instantly, for a row that is
+  /// False makes the row's fill switch instantly, for a row that is
   /// selected as the rail changes context (it would otherwise flash).
   final bool animateSelection;
 
@@ -250,6 +262,8 @@ class SafaehBranchSidenav extends StatelessWidget {
       expanded: expanded,
       compact: compact,
       compactWidth: compactW,
+      expandedWidth: expandedW,
+      asDrawer: asDrawer,
       indent: compact ? 0 : indentStep * item.depth,
       duration: motion,
       onTap: () {
@@ -407,6 +421,8 @@ class _BranchTile extends StatelessWidget {
     required this.expanded,
     required this.compact,
     required this.compactWidth,
+    required this.expandedWidth,
+    required this.asDrawer,
     required this.indent,
     required this.duration,
     required this.onTap,
@@ -443,6 +459,8 @@ class _BranchTile extends StatelessWidget {
   final bool expanded;
   final bool compact;
   final double compactWidth;
+  final double expandedWidth;
+  final bool asDrawer;
   final double indent;
   final Duration duration;
   final VoidCallback onTap;
@@ -456,16 +474,13 @@ class _BranchTile extends StatelessWidget {
         : ancestor
         ? cs.onSecondaryContainer
         : cs.onSurface;
-    final background = selected
-        ? cs.onSurface
-        : ancestor
-        ? cs.secondaryContainer
-        : Colors.transparent;
+    final selectionDuration = item.animateSelection ? duration : Duration.zero;
     final mark =
         item.leading ??
         Icon(selected ? (item.selectedIcon ?? item.icon) : item.icon);
+    final trailingIcon = item.trailingIcon;
     return Tooltip(
-      message: item.label,
+      message: item.tooltip ?? item.label,
       // A row that acts on a hold keeps the press: a touch long press would
       // otherwise show the tooltip and cancel the hold. Hover still shows it.
       triggerMode: item.onPressChanged == null
@@ -482,21 +497,73 @@ class _BranchTile extends StatelessWidget {
               0.0,
               indent,
             );
+            const padding = 8.0;
+            const markWidth = 40.0;
+            const rowInsets = 4 * padding;
+            final railTravel = expandedWidth - compactWidth;
+            final openness = asDrawer || railTravel <= 0
+                ? (compact ? 0.0 : 1.0)
+                : ((constraints.maxWidth - compactWidth) / railTravel).clamp(
+                    0.0,
+                    1.0,
+                  );
+            final arrowSize = 12 + 6 * openness;
+            final labelSpace =
+                (constraints.maxWidth - effectiveIndent - rowInsets - markWidth)
+                    .clamp(0.0, double.infinity);
+            // A custom compact width can leave room beside the mark. Keep
+            // the badge on the mark at rest and let it travel into that space.
+            final compactSpace = (compactWidth - rowInsets - markWidth).clamp(
+              0.0,
+              double.infinity,
+            );
+            final arrowEnd =
+                markWidth +
+                (labelSpace - compactSpace * (1 - openness)).clamp(
+                  0.0,
+                  labelSpace,
+                );
+            final arrowStart = arrowEnd - arrowSize;
             // The line sits under the icon column of the row it comes from:
             // outer padding 8, inner padding 8, then a 40 wide icon box.
             final tile = Padding(
               padding: EdgeInsetsDirectional.fromSTEB(
-                8 + effectiveIndent,
+                padding + effectiveIndent,
                 2,
-                8,
+                padding,
                 2,
               ),
-              child: Material(
-                animationDuration: item.animateSelection
-                    ? duration
-                    : Duration.zero,
-                color: background,
-                borderRadius: BorderRadius.circular(16),
+              child: TweenAnimationBuilder<double>(
+                // Draw a new ancestor fill immediately so the opening join
+                // meets a solid pill. Fade a former ancestor as it closes.
+                duration: ancestor || selected
+                    ? Duration.zero
+                    : selectionDuration,
+                curve: _branchExitCurve,
+                tween: Tween(end: ancestor ? 1.0 : 0.0),
+                builder: (context, highlight, child) => Material(
+                  animationDuration: selectionDuration,
+                  color: selected
+                      ? cs.onSurface
+                      : highlight == 0
+                      ? Colors.transparent
+                      : cs.secondaryContainer.withValues(
+                          alpha: cs.secondaryContainer.a * highlight,
+                        ),
+                  borderRadius: BorderRadius.circular(16),
+                  child: IconTheme(
+                    data: IconThemeData(
+                      color: selected
+                          ? foreground
+                          : Color.lerp(
+                              cs.onSurface,
+                              cs.onSecondaryContainer,
+                              highlight,
+                            ),
+                    ),
+                    child: child!,
+                  ),
+                ),
                 child: InkWell(
                   key: item.id,
                   borderRadius: BorderRadius.circular(16),
@@ -506,18 +573,41 @@ class _BranchTile extends StatelessWidget {
                     constraints: const BoxConstraints(minHeight: 48),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: padding,
                         vertical: 10,
                       ),
                       child: Row(
                         children: [
                           SizedBox(
-                            width: 40,
-                            child: Center(
-                              child: IconTheme(
-                                data: IconThemeData(color: foreground),
-                                child: mark,
-                              ),
+                            width: markWidth,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Center(child: mark),
+                                PositionedDirectional(
+                                  start: arrowStart,
+                                  top: 0,
+                                  bottom: 0,
+                                  child: Align(
+                                    alignment: Alignment(0, 1 - openness),
+                                    child: ExcludeSemantics(
+                                      child: AnimatedSwitcher(
+                                        duration: duration,
+                                        switchInCurve: Curves.fastOutSlowIn,
+                                        switchOutCurve: _branchRowCurve,
+                                        child: trailingIcon == null
+                                            ? null
+                                            : Icon(
+                                                trailingIcon,
+                                                key: ValueKey(trailingIcon),
+                                                color: foreground,
+                                                size: arrowSize,
+                                              ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           Expanded(
@@ -562,7 +652,12 @@ class _BranchTile extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (expanded &&
+                          if (trailingIcon != null)
+                            SizedBox(
+                              width: (markWidth + labelSpace - arrowStart)
+                                  .clamp(0.0, labelSpace),
+                            )
+                          else if (expanded &&
                               !compact &&
                               constraints.maxWidth >=
                                   compactWidth + effectiveIndent + 18)
@@ -618,6 +713,7 @@ class _BranchTile extends StatelessWidget {
                     slot: lineSlot,
                     duration: duration,
                     color: cs.secondaryContainer,
+                    pillStart: own,
                   ),
                 ),
                 tile,
@@ -635,9 +731,10 @@ class _BranchTile extends StatelessWidget {
 /// through the gaps between rows so the highlighted shapes join.
 ///
 /// It draws top down within [slot] of the whole draw, so across rows the
-/// line flows from the parent into the selection, and retracts bottom up
-/// when the path moves away. The whole draw takes one and a half times the
-/// rail's motion; reduced motion makes it instant.
+/// line flows from the parent into the selection. When the path moves away,
+/// joins fade around the rounded row fills. Pieces that pass through other
+/// rows retract bottom up within the row exit. Drawing takes one and a half
+/// times the rail's motion; reduced motion makes it instant.
 class _PathLine extends StatefulWidget {
   const _PathLine({
     required this.aboveIndent,
@@ -647,6 +744,7 @@ class _PathLine extends StatefulWidget {
     required this.slot,
     required this.duration,
     required this.color,
+    required this.pillStart,
   });
 
   final double? aboveIndent;
@@ -657,6 +755,7 @@ class _PathLine extends StatefulWidget {
   final (double, double) slot;
   final Duration duration;
   final Color color;
+  final double pillStart;
 
   @override
   State<_PathLine> createState() => _PathLineState();
@@ -673,9 +772,10 @@ class _PathLineState extends State<_PathLine> with TickerProviderStateMixin {
   // What is drawn: kept while a piece that went away retracts.
   late _PieceShape? _aboveShape = widget.aboveShape;
   late _PieceShape? _belowShape = widget.belowShape;
+  // The drawn extent is held as a detached join fades.
+  double? _aboveExit;
+  double? _belowExit;
   late (double, double) _slot = widget.slot;
-
-  Duration get _total => widget.duration * 1.5;
 
   @override
   void didChangeDependencies() {
@@ -695,7 +795,32 @@ class _PathLineState extends State<_PathLine> with TickerProviderStateMixin {
   /// this piece's turn comes: drawing top down, retracting bottom up. A row
   /// rebuilt late (the list shifted) catches up at once.
   void _show(AnimationController c, bool show, {required bool top}) {
-    final total = _total;
+    final timer = top ? _aboveTimer : _belowTimer;
+    timer?.cancel();
+    if (top) {
+      _aboveTimer = null;
+      _aboveExit = null;
+    } else {
+      _belowTimer = null;
+      _belowExit = null;
+    }
+
+    final shape = top ? _aboveShape : _belowShape;
+    if (!show && shape?.kind != _Piece.through) {
+      if (c.value > 0 && widget.duration != Duration.zero) {
+        if (top) {
+          _aboveExit = c.value;
+        } else {
+          _belowExit = c.value;
+        }
+        c.animateBack(0, duration: widget.duration);
+      } else {
+        c.value = 0;
+      }
+      return;
+    }
+
+    final total = show ? widget.duration * 1.5 : widget.duration;
     final (begin, end) = _slot;
     final mid = (begin + end) / 2;
     final piece = total * ((end - begin) / 2);
@@ -712,13 +837,6 @@ class _PathLineState extends State<_PathLine> with TickerProviderStateMixin {
       show ? c.forward() : c.reverse();
     }
 
-    final timer = top ? _aboveTimer : _belowTimer;
-    timer?.cancel();
-    if (top) {
-      _aboveTimer = null;
-    } else {
-      _belowTimer = null;
-    }
     if (wait <= Duration.zero) {
       // Late: jump to where the draw is by now, then finish.
       final late = (-wait).inMicroseconds / piece.inMicroseconds;
@@ -771,11 +889,14 @@ class _PathLineState extends State<_PathLine> with TickerProviderStateMixin {
       '${widget.belowIndent != null}',
     ),
     painter: _PathLinePainter(
-      above: CurvedAnimation(parent: _above, curve: Curves.easeOut),
-      below: CurvedAnimation(parent: _below, curve: Curves.easeIn),
+      above: _above,
+      below: _below,
       aboveShape: _aboveShape,
       belowShape: _belowShape,
+      aboveExit: _aboveExit,
+      belowExit: _belowExit,
       color: widget.color,
+      pillStart: widget.pillStart,
       rtl: Directionality.of(context) == TextDirection.rtl,
     ),
   );
@@ -882,7 +1003,10 @@ class _PathLinePainter extends CustomPainter {
     required this.below,
     required this.aboveShape,
     required this.belowShape,
+    required this.aboveExit,
+    required this.belowExit,
     required this.color,
+    required this.pillStart,
     required this.rtl,
   }) : super(repaint: Listenable.merge([above, below]));
 
@@ -896,8 +1020,32 @@ class _PathLinePainter extends CustomPainter {
   final Animation<double> below;
   final _PieceShape? aboveShape;
   final _PieceShape? belowShape;
+  final double? aboveExit;
+  final double? belowExit;
   final Color color;
+  final double pillStart;
   final bool rtl;
+
+  void _clipOutsidePill(Canvas canvas, Size size) {
+    final pill = RRect.fromLTRBR(
+      pillStart,
+      inset,
+      size.width - 8,
+      size.height - inset,
+      const Radius.circular(radius),
+    );
+    // The fading fill already covers the inside of the pill. Only paint
+    // the bridge in the gap and around its corners during the exit.
+    canvas.clipPath(
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect((Offset.zero & size).inflate(join))
+        ..addRRect(pill),
+    );
+  }
+
+  Color _exitColor(double remaining) =>
+      color.withValues(alpha: color.a * _branchRowCurve.transform(remaining));
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -913,8 +1061,14 @@ class _PathLinePainter extends CustomPainter {
 
     // Both pieces grow downwards: in from the top edge, out from the middle.
     final a = aboveShape;
-    final t = above.value;
-    if (a != null && t > 0) {
+    final aExit = aboveExit;
+    if (a != null && above.value > 0) {
+      final t = Curves.easeOut.transform(aExit ?? above.value);
+      if (aExit != null) {
+        canvas.save();
+        _clipOutsidePill(canvas, size);
+        paint.color = _exitColor(above.value / aExit);
+      }
       if (a.kind == _Piece.target) {
         // An indented child (the expanded rail): the spine runs down its
         // whole leading side, filling both of its corners. Otherwise it
@@ -956,11 +1110,21 @@ class _PathLinePainter extends CustomPainter {
       } else {
         canvas.drawRect(Rect.fromLTRB(a.from, 0, a.to, mid * t), paint);
       }
+      if (aExit != null) {
+        canvas.restore();
+        paint.color = color;
+      }
     }
 
     final b = belowShape;
-    final u = below.value;
-    if (b != null && u > 0) {
+    final bExit = belowExit;
+    if (b != null && below.value > 0) {
+      final u = Curves.easeIn.transform(bExit ?? below.value);
+      if (bExit != null) {
+        canvas.save();
+        _clipOutsidePill(canvas, size);
+        paint.color = _exitColor(below.value / bExit);
+      }
       final reach = mid + (h - mid) * u;
       canvas.drawRect(Rect.fromLTRB(b.from, mid, b.to, reach), paint);
       final thin = b.to - b.from < radius;
@@ -988,6 +1152,7 @@ class _PathLinePainter extends CustomPainter {
           paint,
         );
       }
+      if (bExit != null) canvas.restore();
     }
     if (rtl) canvas.restore();
   }
@@ -996,7 +1161,10 @@ class _PathLinePainter extends CustomPainter {
   bool shouldRepaint(_PathLinePainter old) =>
       old.aboveShape != aboveShape ||
       old.belowShape != belowShape ||
+      old.aboveExit != aboveExit ||
+      old.belowExit != belowExit ||
       old.color != color ||
+      old.pillStart != pillStart ||
       old.rtl != rtl ||
       old.above != above ||
       old.below != below;
@@ -1023,12 +1191,7 @@ class _BranchRowsState extends State<_BranchRows> {
     final removed = _entries.removeAt(index);
     _listKey.currentState!.removeItem(
       index,
-      (context, animation) => _transition(
-        animation,
-        ExcludeFocus(
-          child: IgnorePointer(child: ExcludeSemantics(child: removed.child)),
-        ),
-      ),
+      (context, animation) => _transition(animation, removed, removing: true),
       duration: widget.duration,
     );
   }
@@ -1053,14 +1216,36 @@ class _BranchRowsState extends State<_BranchRows> {
     }
   }
 
-  Widget _transition(Animation<double> animation, Widget child) {
-    final progress = animation.drive(CurveTween(curve: Curves.easeInOutCubic));
+  Widget _transition(
+    Animation<double> animation,
+    _BranchEntry entry, {
+    bool removing = false,
+  }) {
+    final progress = animation.drive(CurveTween(curve: _branchRowCurve));
     // A SizeTransition that stops clipping once the row is fully in, so the
-    // path's rounded joins can reach into the next row. The structure stays
-    // the same either way, so the row keeps its state.
+    // path's rounded joins can reach into the next row. Keep the same subtree
+    // on removal so the drawn join survives until the row has faded out.
     return AnimatedBuilder(
       animation: progress,
-      child: FadeTransition(opacity: progress, child: child),
+      child: FadeTransition(
+        opacity: progress,
+        child: TickerMode(
+          enabled: !removing,
+          child: ExcludeFocus(
+            excluding: removing,
+            child: IgnorePointer(
+              ignoring: removing,
+              child: ExcludeSemantics(
+                excluding: removing,
+                child: KeyedSubtree(
+                  key: ValueKey(entry.id),
+                  child: entry.child,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
       builder: (context, faded) => ClipRect(
         clipBehavior: animation.isCompleted ? Clip.none : Clip.hardEdge,
         child: Align(
@@ -1078,12 +1263,7 @@ class _BranchRowsState extends State<_BranchRows> {
     primary: false,
     padding: EdgeInsets.zero,
     initialItemCount: _entries.length,
-    itemBuilder: (context, index, animation) => _transition(
-      animation,
-      KeyedSubtree(
-        key: ValueKey(_entries[index].id),
-        child: _entries[index].child,
-      ),
-    ),
+    itemBuilder: (context, index, animation) =>
+        _transition(animation, _entries[index]),
   );
 }

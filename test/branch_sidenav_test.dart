@@ -66,6 +66,80 @@ void main() {
     expect(expense - expenses, 16);
   });
 
+  testWidgets('the back cue follows the rail width through reversals', (
+    tester,
+  ) async {
+    const motion = Duration(milliseconds: 200);
+    final arrow = find.byIcon(Icons.arrow_back);
+    final mark = find.byIcon(Icons.circle_outlined);
+    final rail = find.byKey(const ValueKey('safaeh_branch_nav_rail'));
+    for (final direction in TextDirection.values) {
+      Widget nav({required bool collapsed}) => _host(
+        SafaehBranchSidenav(
+          title: 'Expenses',
+          collapsed: collapsed,
+          duration: motion,
+          items: [
+            SafaehBranchNavItem(
+              id: _groups,
+              label: 'Groups',
+              icon: Icons.circle_outlined,
+              trailingIcon: Icons.arrow_back,
+              tooltip: 'Back to Groups',
+              onTap: () {},
+            ),
+          ],
+        ),
+        dir: direction,
+      );
+
+      double distanceFromMark(Rect rect) {
+        final dx = rect.center.dx - tester.getCenter(mark).dx;
+        return direction == TextDirection.ltr ? dx : -dx;
+      }
+
+      await tester.pumpWidget(nav(collapsed: true));
+      await tester.pumpAndSettle();
+      final badge = tester.getRect(arrow);
+      final element = tester.element(arrow);
+      expect(badge.width, 12);
+      expect(distanceFromMark(badge), isPositive);
+      expect(badge.center.dy, greaterThan(tester.getCenter(mark).dy));
+
+      await tester.pumpWidget(nav(collapsed: false));
+      expect(tester.getRect(arrow), badge);
+      await tester.pump(motion ~/ 2);
+      final midway = tester.getRect(arrow);
+      expect(tester.element(arrow), same(element));
+      expect(
+        midway.width,
+        closeTo(12 + 6 * (tester.getSize(rail).width - 72) / (240 - 72), 0.01),
+      );
+      expect(distanceFromMark(midway), greaterThan(distanceFromMark(badge)));
+      expect(midway.center.dy, lessThan(badge.center.dy));
+
+      await tester.pumpWidget(nav(collapsed: true));
+      expect(tester.getRect(arrow), midway);
+      await tester.pump(motion ~/ 2);
+      final returning = tester.getRect(arrow);
+      expect(
+        distanceFromMark(returning),
+        inExclusiveRange(distanceFromMark(badge), distanceFromMark(midway)),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(arrow), badge);
+
+      await tester.pumpWidget(nav(collapsed: false));
+      await tester.pumpAndSettle();
+      final trailing = tester.getRect(arrow);
+      expect(tester.element(arrow), same(element));
+      expect(trailing.width, 18);
+      expect(trailing.center.dy, tester.getCenter(mark).dy);
+      expect(distanceFromMark(trailing), greaterThan(distanceFromMark(midway)));
+      expect(find.byTooltip('Back to Groups'), findsOneWidget);
+    }
+  });
+
   testWidgets('a selected depth-2 row expands its parent', (tester) async {
     await tester.pumpWidget(
       _host(_nav(inList: true, withExpense: true, selected: _expense)),
@@ -275,5 +349,87 @@ void main() {
     await tester.pumpAndSettle();
     expect(fill(_groups), Colors.transparent);
     expect(fill(_expenses), Colors.transparent);
+  });
+
+  testWidgets('closing a branch keeps its join connected while it fades', (
+    tester,
+  ) async {
+    Widget nav({required bool branchOpen}) => _host(
+      SafaehBranchSidenav(
+        title: '',
+        collapsed: true,
+        highlightAncestors: true,
+        selectedId: branchOpen ? _expenses : _map,
+        duration: const Duration(milliseconds: 220),
+        items: [
+          SafaehBranchNavItem(
+            id: _groups,
+            label: 'Groups',
+            icon: Icons.circle_outlined,
+            trailingIcon: branchOpen ? Icons.arrow_back : null,
+            onTap: () {},
+          ),
+          if (branchOpen) _item(_expenses, 'Expenses', depth: 1),
+          _item(_map, 'Map'),
+        ],
+      ),
+    );
+
+    final parent = find.byKey(_groups);
+    final row = find.ancestor(of: parent, matching: find.byType(Stack)).first;
+    final material = find.ancestor(of: parent, matching: find.byType(Material));
+    double fillAlpha() => tester.widget<Material>(material.first).color!.a;
+    final icon = find.descendant(
+      of: parent,
+      matching: find.byIcon(Icons.circle_outlined),
+    );
+    Color? iconColor() => IconTheme.of(tester.element(icon)).color;
+    final arrow = find.byIcon(Icons.arrow_back);
+    double arrowAlpha() => tester
+        .widget<FadeTransition>(
+          find.ancestor(of: arrow, matching: find.byType(FadeTransition)).first,
+        )
+        .opacity
+        .value;
+    Finder join({required bool open}) => find.descendant(
+      of: row,
+      matching: find.byKey(ValueKey('safaeh_branch_line_false_$open')),
+    );
+    final childJoin = find.byKey(
+      const ValueKey('safaeh_branch_line_true_false'),
+    );
+
+    await tester.pumpWidget(nav(branchOpen: true));
+    await tester.pumpAndSettle();
+    final element = tester.element(parent);
+    final childJoinElement = tester.element(childJoin);
+    final arrowRect = tester.getRect(arrow);
+    final colors = Theme.of(element).colorScheme;
+    expect(fillAlpha(), 1);
+    expect(iconColor(), colors.onSecondaryContainer);
+    expect(arrowAlpha(), 1);
+    expect(join(open: true), paintsExactlyCountTimes(#drawRect, 1));
+    expect(childJoin, paintsExactlyCountTimes(#drawRect, 1));
+
+    await tester.pumpWidget(nav(branchOpen: false));
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(tester.element(parent), same(element));
+    expect(find.byKey(_expenses), findsOneWidget);
+    expect(fillAlpha(), allOf(greaterThan(0), lessThan(1)));
+    expect(
+      iconColor(),
+      Color.lerp(colors.onSurface, colors.onSecondaryContainer, fillAlpha()),
+    );
+    expect(tester.getRect(arrow), arrowRect);
+    expect(arrowAlpha(), closeTo(fillAlpha(), 0.01));
+    expect(join(open: false), paintsExactlyCountTimes(#clipPath, 1));
+    expect(tester.element(childJoin), same(childJoinElement));
+    expect(childJoin, paintsExactlyCountTimes(#drawRect, 1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_expenses), findsNothing);
+    expect(arrow, findsNothing);
+    expect(fillAlpha(), 0);
+    expect(iconColor(), colors.onSurface);
+    expect(join(open: false), paintsExactlyCountTimes(#drawRect, 0));
   });
 }
