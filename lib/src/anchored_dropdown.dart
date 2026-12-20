@@ -1,8 +1,116 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show FlexParentData, RenderFlex;
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
+
+/// Appearance overrides shared by the single-choice and checkbox dropdowns.
+class SafaehDropdownStyle {
+  const SafaehDropdownStyle({
+    this.closedTrigger = const SafaehDropdownTriggerStyle(),
+    this.openTrigger,
+    this.panel = const SafaehDropdownPanelStyle(),
+    this.optionStyle,
+    this.selectedOptionStyle,
+  });
+
+  final SafaehDropdownTriggerStyle closedTrigger;
+
+  /// Open-state overrides. Omitted properties inherit from [closedTrigger].
+  final SafaehDropdownTriggerStyle? openTrigger;
+
+  final SafaehDropdownPanelStyle panel;
+
+  /// Material button styling shared by all option rows.
+  final ButtonStyle? optionStyle;
+
+  /// Overrides [optionStyle] on a selected or checked row.
+  final ButtonStyle? selectedOptionStyle;
+}
+
+/// Styles the interactive chip, including the icon-only variant.
+class SafaehDropdownTriggerStyle {
+  const SafaehDropdownTriggerStyle({
+    this.backgroundColor,
+    this.labelStyle,
+    this.iconColor,
+    this.shape,
+    this.padding,
+    this.minimumHeight,
+    this.icon,
+    this.indicatorIcon,
+    this.showIndicator,
+    this.overlayColor,
+  }) : assert(
+         minimumHeight == null ||
+             (minimumHeight >= 0 && minimumHeight < double.infinity),
+       );
+
+  final Color? backgroundColor;
+  final TextStyle? labelStyle;
+  final Color? iconColor;
+  final ShapeBorder? shape;
+  final EdgeInsetsGeometry? padding;
+  final double? minimumHeight;
+
+  /// Replaces the leading icon supplied to the dropdown.
+  final IconData? icon;
+
+  /// Replaces the open or closed chevron on a labeled trigger.
+  final IconData? indicatorIcon;
+  final bool? showIndicator;
+  final WidgetStateProperty<Color?>? overlayColor;
+
+  SafaehDropdownTriggerStyle _withFallback(SafaehDropdownTriggerStyle base) =>
+      SafaehDropdownTriggerStyle(
+        backgroundColor: backgroundColor ?? base.backgroundColor,
+        labelStyle: base.labelStyle?.merge(labelStyle) ?? labelStyle,
+        iconColor: iconColor ?? base.iconColor,
+        shape: shape ?? base.shape,
+        padding: padding ?? base.padding,
+        minimumHeight: minimumHeight ?? base.minimumHeight,
+        icon: icon ?? base.icon,
+        indicatorIcon: indicatorIcon ?? base.indicatorIcon,
+        showIndicator: showIndicator ?? base.showIndicator,
+        overlayColor: overlayColor ?? base.overlayColor,
+      );
+}
+
+/// Styles the menu surface and its scrollable layout.
+class SafaehDropdownPanelStyle {
+  const SafaehDropdownPanelStyle({
+    this.backgroundColor,
+    this.shadowColor,
+    this.shape,
+    this.elevation = 8,
+    this.padding = const EdgeInsetsDirectional.fromSTEB(10, 10, 4, 10),
+    this.alignmentOffset = const Offset(0, 8),
+    this.optionSpacing = 6,
+    this.scrollbarGutter = 16,
+    this.edgeFadeExtent = 12,
+    this.edgeFadeOpacity = 0.9,
+  }) : assert(elevation >= 0 && elevation < double.infinity),
+       assert(optionSpacing >= 0 && optionSpacing < double.infinity),
+       assert(scrollbarGutter >= 0 && scrollbarGutter < double.infinity),
+       assert(edgeFadeExtent >= 0 && edgeFadeExtent < double.infinity),
+       assert(edgeFadeOpacity >= 0 && edgeFadeOpacity <= 1);
+
+  final Color? backgroundColor;
+  final Color? shadowColor;
+  final OutlinedBorder? shape;
+  final double elevation;
+  final EdgeInsetsGeometry padding;
+  final Offset alignmentOffset;
+  final double optionSpacing;
+
+  /// Space between the options and the viewport's trailing edge.
+  final double scrollbarGutter;
+
+  /// The height of each scroll hint. Set to zero to hide the fades.
+  final double edgeFadeExtent;
+  final double edgeFadeOpacity;
+}
 
 /// One row in an anchored choice or toggle menu.
 class SafaehDropdownOption<T> {
@@ -17,12 +125,14 @@ class SafaehDropdownOption<T> {
   final IconData? icon;
 }
 
-/// A compact chip that opens an anchored menu below the trigger.
+/// A compact chip that opens an anchored menu next to the trigger.
 ///
-/// The menu is never narrower than the rendered trigger. Hosts can provide
+/// Automatic menu sizing is at least as wide as the rendered trigger. Hosts can provide
 /// [selectedFill], [selectedBorder], and [selectedForeground] to keep the
 /// selected row aligned with their own color tokens. [labelBuilder] is useful
 /// for hosts that need bidi-aware or otherwise specialized text widgets.
+/// Use [style] for panel, trigger and option overrides.
+/// The current choice is marked and brought into view when the menu opens.
 class SafaehAnchoredDropdownChip<T> extends _AnchoredDropdownChip<T> {
   const SafaehAnchoredDropdownChip({
     super.key,
@@ -39,6 +149,7 @@ class SafaehAnchoredDropdownChip<T> extends _AnchoredDropdownChip<T> {
     super.selectedForeground,
     super.labelBuilder,
     super.iconOnly,
+    super.style,
   });
 
   /// Keeps a longer list of choices in a compact, scrollable anchored menu.
@@ -59,6 +170,7 @@ class SafaehAnchoredDropdownChip<T> extends _AnchoredDropdownChip<T> {
     super.selectedForeground,
     super.labelBuilder,
     super.iconOnly,
+    super.style,
   }) : super(menuMaxHeight: maxHeight);
 
   final T selected;
@@ -96,6 +208,7 @@ class SafaehAnchoredToggleDropdownChip<T> extends _AnchoredDropdownChip<T> {
     super.selectedForeground,
     super.labelBuilder,
     super.iconOnly,
+    super.style,
   }) : super(menuMaxHeight: maxHeight);
 
   final Set<T> selectedValues;
@@ -130,6 +243,7 @@ abstract class _AnchoredDropdownChip<T> extends StatefulWidget {
     this.selectedForeground,
     this.labelBuilder,
     this.iconOnly = false,
+    this.style = const SafaehDropdownStyle(),
   }) : assert(menuWidth == null || menuWidth > 0),
        assert(
          menuMaxHeight == null ||
@@ -168,6 +282,9 @@ abstract class _AnchoredDropdownChip<T> extends StatefulWidget {
   /// Menu rows still show their labels.
   final bool iconOnly;
 
+  /// Appearance overrides for the trigger, panel and options.
+  final SafaehDropdownStyle style;
+
   bool get _toggleRows => false;
   bool _isSelected(T value);
   void _activate(T value);
@@ -176,46 +293,156 @@ abstract class _AnchoredDropdownChip<T> extends StatefulWidget {
 class _AnchoredDropdownChipState<T, W extends _AnchoredDropdownChip<T>>
     extends State<W> {
   final _anchorKey = GlobalKey();
+  final _optionsKey = GlobalKey();
+  final _controller = MenuController();
+  final _triggerFocus = FocusNode();
+  final _initialOptionFocus = FocusNode();
   double? _anchorWidth;
-
-  @override
-  void initState() {
-    super.initState();
-    _scheduleAnchorMeasurement();
-  }
+  double _endPadding = 0;
+  int _initialIndex = 0;
 
   @override
   void didUpdateWidget(covariant W oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.menuWidth == null) _scheduleAnchorMeasurement();
-  }
-
-  void _scheduleAnchorMeasurement() {
+    if (!_controller.isOpen || widget.menuWidth != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _measureAnchor();
+      if (!mounted || !_controller.isOpen) return;
+      _updateOpenAnchorWidth();
     });
   }
 
-  void _measureAnchor() {
-    if (widget.menuWidth != null) return;
+  @override
+  void dispose() {
+    _initialOptionFocus.dispose();
+    _triggerFocus.dispose();
+    super.dispose();
+  }
+
+  double? _readAnchorWidth() {
     final renderObject = _anchorKey.currentContext?.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
     final width = renderObject.size.width;
-    if (width <= 0 || width == _anchorWidth) return;
+    return width > 0 ? width : null;
+  }
+
+  bool _updateOpenAnchorWidth() {
+    if (widget.menuWidth != null) return false;
+    final width = _readAnchorWidth();
+    if (width == _anchorWidth) return false;
     setState(() => _anchorWidth = width);
+    return true;
+  }
+
+  void _handleOpen() {
+    final selectedIndex = widget._toggleRows
+        ? -1
+        : widget.options.indexWhere(
+            (option) => widget._isSelected(option.value),
+          );
+    setState(() {
+      _anchorWidth = widget.menuWidth == null ? _readAnchorWidth() : null;
+      _initialIndex = math.max(0, selectedIndex);
+      _endPadding = 0;
+    });
+
+    // The menu is in an overlay, so the row lays out after the trigger opens it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.isOpen) return;
+      if (_updateOpenAnchorWidth()) {
+        // Open styling can resize the trigger and wrap the rows differently.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _controller.isOpen) _showInitialOption();
+        });
+      } else {
+        _showInitialOption();
+      }
+    });
+  }
+
+  void _showInitialOption() {
+    final optionsContext = _optionsKey.currentContext;
+    final rows = optionsContext?.findRenderObject();
+    if (optionsContext == null || rows is! RenderFlex) return;
+    final position = Scrollable.of(
+      optionsContext,
+      axis: Axis.vertical,
+    ).position;
+
+    var selectedRow = rows.firstChild;
+    for (var i = 0; i < _initialIndex && selectedRow != null; i++) {
+      selectedRow = rows.childAfter(selectedRow);
+    }
+    if (selectedRow == null) return;
+
+    double topOf(RenderBox row) =>
+        (row.parentData! as FlexParentData).offset.dy;
+
+    // Keep the selected row and as many preceding rows as fit fully above it.
+    final selectedTop = topOf(selectedRow);
+    final earliestTop =
+        selectedTop +
+        math.min(0, selectedRow.size.height - position.viewportDimension);
+    RenderBox firstRow = selectedRow;
+    var previous = rows.childBefore(firstRow);
+    while (previous != null && topOf(previous) >= earliestTop) {
+      firstRow = previous;
+      previous = rows.childBefore(firstRow);
+    }
+    final offset = topOf(firstRow);
+
+    void scrollAndFocus() {
+      if (!mounted || !_controller.isOpen || !optionsContext.mounted) return;
+      final target = math.min(offset, position.maxScrollExtent);
+      if (target != position.pixels) position.jumpTo(target);
+      _initialOptionFocus.requestFocus();
+    }
+
+    final extraSpace = offset - position.maxScrollExtent;
+    if (extraSpace > 0) {
+      // Near the last option, allow the first visible row to align with the
+      // viewport even when the list would otherwise stop between rows.
+      setState(() => _endPadding = extraSpace);
+      WidgetsBinding.instance.addPostFrameCallback((_) => scrollAndFocus());
+    } else {
+      scrollAndFocus();
+    }
+  }
+
+  void _restoreTriggerFocus() {
+    final optionContext = _initialOptionFocus.context;
+    if (optionContext != null &&
+        FocusScope.of(optionContext, createDependency: false).hasFocus) {
+      _triggerFocus.requestFocus();
+    }
   }
 
   Widget _label(String data, TextStyle? style) {
     return widget.labelBuilder?.call(data, style) ?? Text(data, style: style);
   }
 
-  Widget _menuItem(SafaehDropdownOption<T> option, ThemeData theme) {
+  Widget _menuItem(
+    SafaehDropdownOption<T> option,
+    ThemeData theme, {
+    required bool initiallyFocused,
+  }) {
     final cs = theme.colorScheme;
     final selected = widget._isSelected(option.value);
     final selectedForeground =
         widget.selectedForeground ??
         (widget.selectedFill == null ? cs.onPrimaryContainer : cs.onSurface);
-    final style = ButtonStyle(
+    final defaults = ButtonStyle(
+      textStyle: WidgetStatePropertyAll(
+        theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+        ),
+      ),
+      foregroundColor: WidgetStatePropertyAll(
+        selected ? selectedForeground : cs.onSurface,
+      ),
+      iconColor: WidgetStatePropertyAll(
+        selected ? cs.primary : cs.onSurfaceVariant,
+      ),
+      iconSize: const WidgetStatePropertyAll(20),
       backgroundColor: WidgetStatePropertyAll(
         selected
             ? (widget.selectedFill ?? cs.primaryContainer)
@@ -235,23 +462,20 @@ class _AnchoredDropdownChipState<T, W extends _AnchoredDropdownChip<T>>
         EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
     );
-    final label = _label(
-      option.label,
-      theme.textTheme.bodyMedium?.copyWith(
-        fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-        color: selected ? selectedForeground : cs.onSurface,
-      ),
+    final optionStyle = widget.style.optionStyle?.merge(defaults) ?? defaults;
+    final style = selected
+        ? widget.style.selectedOptionStyle?.merge(optionStyle) ?? optionStyle
+        : optionStyle;
+    final label = Builder(
+      builder: (context) =>
+          _label(option.label, DefaultTextStyle.of(context).style),
     );
-    final icon = option.icon == null
-        ? null
-        : Icon(
-            option.icon,
-            size: 20,
-            color: selected ? cs.primary : cs.onSurfaceVariant,
-          );
+    final icon = option.icon == null ? null : Icon(option.icon);
+    final focusNode = initiallyFocused ? _initialOptionFocus : null;
 
     if (widget._toggleRows) {
       return CheckboxMenuButton(
+        focusNode: focusNode,
         value: selected,
         onChanged: (_) => widget._activate(option.value),
         closeOnActivate: false,
@@ -261,10 +485,11 @@ class _AnchoredDropdownChipState<T, W extends _AnchoredDropdownChip<T>>
       );
     }
     return MenuItemButton(
+      focusNode: focusNode,
       leadingIcon: icon,
       style: style,
       onPressed: () => widget._activate(option.value),
-      child: label,
+      child: Semantics(selected: selected, child: label),
     );
   }
 
@@ -272,52 +497,81 @@ class _AnchoredDropdownChipState<T, W extends _AnchoredDropdownChip<T>>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final appearance = widget.style;
+    final panel = appearance.panel;
+    final panelColor = panel.backgroundColor ?? cs.surfaceContainerHigh;
+    final menuDensity =
+        MenuTheme.of(context).style?.visualDensity ??
+        MenuBarTheme.of(context).style?.visualDensity ??
+        theme.visualDensity;
+    final widthAdjustment = menuDensity.baseSizeAdjustment.dx;
+    final panelShape =
+        panel.shape ??
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
+        );
 
     return MenuAnchor(
+      controller: _controller,
+      childFocusNode: _triggerFocus,
+      onOpen: _handleOpen,
+      onClose: _restoreTriggerFocus,
       // Let a tap reach another chip so it can open in the same gesture.
       consumeOutsideTap: false,
       // The menu has an explicit minimum width and should honor it instead of
       // being unconstrained to the widest intrinsic child.
       crossAxisUnconstrained: false,
       style: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(cs.surfaceContainerHigh),
-        elevation: const WidgetStatePropertyAll(8),
-        shadowColor: WidgetStatePropertyAll(cs.shadow.withValues(alpha: 0.28)),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
-          ),
+        backgroundColor: WidgetStatePropertyAll(panelColor),
+        elevation: WidgetStatePropertyAll(panel.elevation),
+        shadowColor: WidgetStatePropertyAll(
+          panel.shadowColor ?? cs.shadow.withValues(alpha: 0.28),
         ),
-        padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(vertical: 10, horizontal: 10),
-        ),
+        shape: WidgetStatePropertyAll(panelShape),
+        side: panel.shape == null
+            ? null
+            : WidgetStatePropertyAll(panelShape.side),
+        padding: WidgetStatePropertyAll(panel.padding),
         minimumSize: WidgetStateProperty.resolveWith<Size?>((_) {
           final width = widget.menuWidth ?? _anchorWidth;
-          return width == null ? null : Size(width, 0);
+          // MenuAnchor applies visual density to the requested minimum width.
+          return width == null
+              ? null
+              : Size(math.max(0, width - widthAdjustment), 0);
         }),
         maximumSize: WidgetStateProperty.resolveWith<Size?>((_) {
           final width = widget.menuWidth ?? _anchorWidth ?? 0;
           final viewportLimit = MediaQuery.sizeOf(context).height * 0.45;
           return Size(
-            math.max(280.0, width),
+            math.max(280.0, width + math.max(0, -widthAdjustment)),
             math.min(widget.menuMaxHeight ?? viewportLimit, viewportLimit),
           );
         }),
       ),
-      alignmentOffset: const Offset(0, 8),
+      alignmentOffset: panel.alignmentOffset,
       builder: (context, controller, _) {
-        final bg = widget.active
-            ? cs.primaryContainer
-            : cs.surfaceContainerHighest.withValues(alpha: 0.65);
+        final triggerStyle = controller.isOpen
+            ? appearance.openTrigger?._withFallback(appearance.closedTrigger) ??
+                  appearance.closedTrigger
+            : appearance.closedTrigger;
+        final bg =
+            triggerStyle.backgroundColor ??
+            (widget.iconOnly
+                ? Colors.transparent
+                : widget.active
+                ? cs.primaryContainer
+                : cs.surfaceContainerHighest.withValues(alpha: 0.65));
         final fg = widget.active ? cs.onPrimaryContainer : cs.onSurface;
-        final iconColor = widget.iconOnly
+        final defaultIconColor = widget.iconOnly
             ? (widget.active ? cs.primary : cs.onSurface)
             : widget.active
             ? cs.onPrimaryContainer
             : cs.onSurfaceVariant;
+        final iconColor = triggerStyle.iconColor ?? defaultIconColor;
+        final icon = triggerStyle.icon ?? widget.icon;
+        final minimumHeight = triggerStyle.minimumHeight ?? 48;
         void toggle() {
-          _measureAnchor();
           if (controller.isOpen) {
             controller.close();
           } else {
@@ -325,88 +579,195 @@ class _AnchoredDropdownChipState<T, W extends _AnchoredDropdownChip<T>>
           }
         }
 
-        if (widget.iconOnly) {
-          return Tooltip(
-            message: widget.label,
-            child: Material(
-              key: _anchorKey,
-              color: Colors.transparent,
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: toggle,
-                child: SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: Icon(widget.icon, size: 24, color: iconColor),
+        final labelStyle = (theme.textTheme.labelLarge ?? const TextStyle())
+            .copyWith(
+              color: fg,
+              fontWeight: widget.active ? FontWeight.w700 : FontWeight.w500,
+            )
+            .merge(triggerStyle.labelStyle);
+        final radius = BorderRadius.circular(22);
+        final shape =
+            triggerStyle.shape ??
+            (widget.iconOnly
+                ? const CircleBorder()
+                : RoundedRectangleBorder(borderRadius: radius));
+        final trigger = widget.iconOnly
+            ? Container(
+                constraints: BoxConstraints(
+                  minWidth: minimumHeight,
+                  minHeight: minimumHeight,
                 ),
-              ),
-            ),
-          );
-        }
-        final labelStyle = theme.textTheme.labelLarge?.copyWith(
-          color: fg,
-          fontWeight: widget.active ? FontWeight.w700 : FontWeight.w500,
-        );
-        final labelText = _label(widget.label, labelStyle);
-
-        return Material(
-          key: _anchorKey,
-          color: bg,
-          borderRadius: BorderRadius.circular(22),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(22),
-            onTap: toggle,
-            child: Container(
-              width: widget.expand ? double.infinity : null,
-              padding: EdgeInsetsDirectional.only(
-                start: widget.expand ? 10 : 14,
-                end: widget.expand ? 6 : 10,
-                top: 10,
-                bottom: 10,
-              ),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: widget.active
-                      ? cs.primary.withValues(alpha: 0.35)
-                      : cs.outlineVariant.withValues(alpha: 0.4),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: widget.expand
-                    ? MainAxisSize.max
-                    : MainAxisSize.min,
-                children: [
-                  Icon(widget.icon, size: 18, color: iconColor),
-                  SizedBox(width: widget.expand ? 6 : 8),
-                  if (widget.expand)
-                    Expanded(child: labelText)
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 112),
-                      child: labelText,
+                padding: triggerStyle.padding,
+                child: Icon(icon, size: 24, color: iconColor),
+              )
+            : Container(
+                constraints: BoxConstraints(minHeight: minimumHeight),
+                padding:
+                    triggerStyle.padding ??
+                    EdgeInsetsDirectional.only(
+                      start: widget.expand ? 10 : 14,
+                      end: widget.expand ? 6 : 10,
+                      top: 10,
+                      bottom: 10,
                     ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    controller.isOpen
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: 18,
-                    color: iconColor,
-                  ),
-                ],
+                decoration: triggerStyle.shape == null
+                    ? BoxDecoration(
+                        borderRadius: radius,
+                        border: Border.all(
+                          color: widget.active
+                              ? cs.primary.withValues(alpha: 0.35)
+                              : cs.outlineVariant.withValues(alpha: 0.4),
+                        ),
+                      )
+                    : null,
+                child: Row(
+                  mainAxisSize: widget.expand
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 18, color: iconColor),
+                    SizedBox(width: widget.expand ? 6 : 8),
+                    Flexible(
+                      fit: widget.expand ? FlexFit.tight : FlexFit.loose,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: widget.expand ? double.infinity : 112,
+                        ),
+                        child: DefaultTextStyle.merge(
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          child: _label(widget.label, labelStyle),
+                        ),
+                      ),
+                    ),
+                    if (triggerStyle.showIndicator ?? true) ...[
+                      const SizedBox(width: 4),
+                      Icon(
+                        triggerStyle.indicatorIcon ??
+                            (controller.isOpen
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded),
+                        size: 18,
+                        color: iconColor,
+                      ),
+                    ],
+                  ],
+                ),
+              );
+
+        return Semantics(
+          key: _anchorKey,
+          button: true,
+          expanded: controller.isOpen,
+          child: Tooltip(
+            message: widget.label,
+            excludeFromSemantics: !widget.iconOnly,
+            child: Material(
+              color: bg,
+              shape: shape,
+              child: InkWell(
+                customBorder: shape,
+                overlayColor: triggerStyle.overlayColor,
+                focusNode: _triggerFocus,
+                onTap: toggle,
+                child: trigger,
               ),
             ),
           ),
         );
       },
       menuChildren: [
-        for (var i = 0; i < widget.options.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
-          _menuItem(widget.options[i], theme),
-        ],
+        if (widget.options.isNotEmpty)
+          Builder(
+            builder: (context) => CustomPaint(
+              foregroundPainter: _DropdownEdgeFades(
+                Scrollable.of(context, axis: Axis.vertical).position,
+                panelColor,
+                panel.edgeFadeExtent,
+                panel.edgeFadeOpacity,
+              ),
+              child: Padding(
+                padding: EdgeInsets.only(bottom: _endPadding),
+                child: Column(
+                  key: _optionsKey,
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: panel.optionSpacing,
+                  children: [
+                    for (var i = 0; i < widget.options.length; i++)
+                      // MenuAnchor paints the scrollbar at the viewport edge.
+                      Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          end: panel.scrollbarGutter,
+                        ),
+                        child: _menuItem(
+                          widget.options[i],
+                          theme,
+                          initiallyFocused: i == _initialIndex,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
+}
+
+class _DropdownEdgeFades extends CustomPainter {
+  _DropdownEdgeFades(this.position, this.color, this.extent, this.opacity)
+    : super(repaint: position);
+
+  final ScrollPosition position;
+  final Color color;
+  final double extent;
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!position.hasContentDimensions || !position.hasViewportDimension) {
+      return;
+    }
+    final viewport = position.viewportDimension;
+    final height = math.min(extent, viewport / 2);
+    if (height <= 0 || opacity == 0) return;
+
+    void fade(double y, double remaining, Alignment edge, Alignment inside) {
+      if (remaining <= 0) return;
+      final bounds = Rect.fromLTWH(0, y, size.width, height);
+      final strength = opacity * math.min(1.0, remaining / height);
+      final gradient = LinearGradient(
+        begin: edge,
+        end: inside,
+        colors: [
+          color.withValues(alpha: strength),
+          color.withValues(alpha: 0),
+        ],
+      );
+      canvas.drawRect(bounds, Paint()..shader = gradient.createShader(bounds));
+    }
+
+    final top = position.pixels;
+    fade(
+      top,
+      position.extentBefore,
+      Alignment.topCenter,
+      Alignment.bottomCenter,
+    );
+    fade(
+      top + viewport - height,
+      position.extentAfter,
+      Alignment.bottomCenter,
+      Alignment.topCenter,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_DropdownEdgeFades oldDelegate) =>
+      position != oldDelegate.position ||
+      color != oldDelegate.color ||
+      extent != oldDelegate.extent ||
+      opacity != oldDelegate.opacity;
 }

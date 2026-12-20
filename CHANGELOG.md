@@ -10,8 +10,22 @@ See [VERSIONING.md](VERSIONING.md).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-20
+
 ### Added
 
+- Add `SafaehDropdownStyle` (with `SafaehDropdownTriggerStyle` and
+  `SafaehDropdownPanelStyle`) to style a dropdown's trigger, open trigger,
+  panel and rows from one place, for both dropdown variants.
+- Dropdown panels scroll within the available space, with a scrollbar
+  gutter and edge fades. The single-choice menu opens on whole rows with the
+  current choice focused, and the highlighted row announces its selection.
+  Trigger labels wrap to two lines with the full label in a tooltip.
+- Add `SafaehFeedbackMotion`, `SafaehFeedbackTransition` and
+  `SafaehFeedbackEffect`: separate entrance and exit motion for feedback
+  messages.
+- Add `trailingIcon` and `tooltip` to branch sidenav rows. The trailing icon
+  stays visible beside the leading mark on the collapsed rail.
 - Add `SafaehContentInset`: set it around a page beside a desktop rail, and
   wide `showSafaeh` sheets and `showSafaehDialog` dialogs center over the
   page instead of the whole window. Phone sheets ignore it.
@@ -34,6 +48,12 @@ See [VERSIONING.md](VERSIONING.md).
 - `SafaehTimeline` rows no longer use `IntrinsicHeight`: the line to the
   next item is drawn behind the row, so each item is laid out once instead of
   twice. Looks the same.
+
+### Fixed
+
+- Fade the parent highlight, branch join, and back arrow when a branch closes.
+  The join stays connected and the parent icon changes color with the fill.
+- Finish retracting a branch sidenav connector within the row exit animation.
 
 ## [1.6.0] - 2026-11-25
 

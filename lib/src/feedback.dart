@@ -9,7 +9,60 @@ import 'package:material_ui/material_ui.dart';
 import 'package:toastification/src/core/toastification_manager.dart';
 import 'package:toastification/toastification.dart';
 
+import 'feedback_motion.dart';
+import 'status_colors.dart';
 import 'theme.dart';
+
+export 'feedback_motion.dart';
+
+/// Appearance of a Safaeh feedback surface and its controls.
+class SafaehFeedbackStyle {
+  const SafaehFeedbackStyle({
+    this.backgroundColor,
+    this.shadowColor,
+    this.shape,
+    this.padding,
+    this.elevation,
+    this.textStyle,
+    this.statusIcon = const SafaehFeedbackIconStyle(),
+    this.actionStyle,
+    this.closeButtonStyle,
+    this.closeIcon,
+  });
+
+  final Color? backgroundColor;
+  final Color? shadowColor;
+  final ShapeBorder? shape;
+  final EdgeInsetsGeometry? padding;
+  final double? elevation;
+  final TextStyle? textStyle;
+  final SafaehFeedbackIconStyle statusIcon;
+  final ButtonStyle? actionStyle;
+  final ButtonStyle? closeButtonStyle;
+  final IconData? closeIcon;
+}
+
+/// Appearance of the leading status badge.
+class SafaehFeedbackIconStyle {
+  const SafaehFeedbackIconStyle({
+    this.icon,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.shape,
+    this.size = 32,
+    this.iconSize = 18,
+    this.visible = true,
+  }) : assert(size >= 0 && size < double.infinity),
+       assert(iconSize >= 0 && iconSize < double.infinity);
+
+  final IconData? icon;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+  final ShapeBorder? shape;
+  final double size;
+  final double iconSize;
+  final bool visible;
+}
 
 typedef _DismissFeedback = void Function({bool animate, bool remove});
 
@@ -81,6 +134,8 @@ class SafaehFeedbackHost extends StatefulWidget {
     this.endInsetBuilder,
     this.maxToastLimit = 10,
     this.relayout,
+    this.style = const SafaehFeedbackStyle(),
+    this.motion,
   });
 
   final Widget child;
@@ -95,6 +150,12 @@ class SafaehFeedbackHost extends StatefulWidget {
   /// Trailing inset outside the toast width. Zero keeps the centered width.
   final SafaehFeedbackInsetBuilder? endInsetBuilder;
   final int maxToastLimit;
+
+  /// Default appearance for feedback surfaces inside this host.
+  final SafaehFeedbackStyle style;
+
+  /// Default motion for messages shown by this host.
+  final SafaehFeedbackMotion? motion;
 
   /// Rebuilds placement when shell chrome changes. Toastification keeps the
   /// first config for an alignment, so an idle manager is dropped too.
@@ -131,10 +192,18 @@ class _SafaehFeedbackHostState extends State<SafaehFeedbackHost> {
         ToastificationConfigProvider.maybeOf(context)?.config ??
         const ToastificationConfig();
     final alignment = config.alignment.resolve(Directionality.of(context));
-    return _managers.putIfAbsent((
-      overlay,
-      alignment,
-    ), () => ToastificationManager(alignment: alignment, config: config));
+    final key = (overlay, alignment);
+    final previous = _managers[key];
+    if (previous != null &&
+        (!_isIdle(previous) ||
+            (previous.config.itemWidth == config.itemWidth &&
+                previous.config.maxToastLimit == config.maxToastLimit))) {
+      return previous;
+    }
+    return _managers[key] = ToastificationManager(
+      alignment: alignment,
+      config: config,
+    );
   }
 
   @override
@@ -151,14 +220,14 @@ class _SafaehFeedbackHostState extends State<SafaehFeedbackHost> {
     widget.relayout?.addListener(_onRelayout);
   }
 
+  bool _isIdle(ToastificationManager manager) =>
+      // ignore: invalid_use_of_visible_for_testing_member
+      manager.notifications.isEmpty &&
+      // ignore: invalid_use_of_visible_for_testing_member
+      manager.overlayEntry == null;
+
   void _onRelayout() {
-    _managers.removeWhere(
-      (_, manager) =>
-          // ignore: invalid_use_of_visible_for_testing_member
-          manager.notifications.isEmpty &&
-          // ignore: invalid_use_of_visible_for_testing_member
-          manager.overlayEntry == null,
-    );
+    _managers.removeWhere((_, manager) => _isIdle(manager));
     if (mounted) setState(() {});
   }
 
@@ -228,8 +297,7 @@ class _SafaehFeedbackHostState extends State<SafaehFeedbackHost> {
 
 /// Shared feedback surface used by the built-in and custom message APIs.
 ///
-/// Stays one slim row; grows only when [child] wraps. A [TextButton] passed
-/// as [trailing] is compacted and tinted with the type accent.
+/// Places the status badge, message, and actions in one row.
 class SafaehFeedbackSurface extends StatelessWidget {
   const SafaehFeedbackSurface({
     super.key,
@@ -237,8 +305,10 @@ class SafaehFeedbackSurface extends StatelessWidget {
     required this.child,
     this.icon,
     this.trailing,
-    this.padding = const EdgeInsetsDirectional.fromSTEB(10, 12, 12, 12),
-    this.borderRadius = const BorderRadius.all(Radius.circular(16)),
+    this.onDismiss,
+    this.style,
+    this.padding = const EdgeInsetsDirectional.fromSTEB(12, 6, 6, 6),
+    this.borderRadius = const BorderRadius.all(Radius.circular(18)),
     this.elevation = 4,
   });
 
@@ -246,6 +316,13 @@ class SafaehFeedbackSurface extends StatelessWidget {
   final Widget child;
   final IconData? icon;
   final Widget? trailing;
+
+  /// Adds a localized close button on tablet and desktop layouts.
+  final VoidCallback? onDismiss;
+
+  /// Overrides the host's default appearance for this message.
+  final SafaehFeedbackStyle? style;
+
   final EdgeInsetsGeometry padding;
   final BorderRadiusGeometry borderRadius;
   final double elevation;
@@ -254,77 +331,151 @@ class SafaehFeedbackSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final (accent, defaultIcon) = switch (type) {
-      SafaehFeedbackType.info => (colors.primary, Icons.info_outline),
-      SafaehFeedbackType.success => (
+    final appearance = style ?? context._feedbackStyle;
+    final statusIcon = appearance.statusIcon;
+    final phone = !SafaehTheme.of(context).isWide(context);
+    final status = theme.extension<SafaehStatusColors>();
+    final (accent, onAccent, defaultIcon) = switch (type) {
+      SafaehFeedbackType.info => (
         colors.primary,
+        colors.onPrimary,
+        Icons.info_outline,
+      ),
+      SafaehFeedbackType.success => (
+        status?.success ?? colors.primary,
+        status?.onSuccess ?? colors.onPrimary,
         Icons.check_circle_outline,
       ),
-      SafaehFeedbackType.error => (colors.error, Icons.error_outline),
+      SafaehFeedbackType.error => (
+        status?.danger ?? colors.error,
+        status?.onDanger ?? colors.onError,
+        Icons.error_outline,
+      ),
     };
-    final badge = type == SafaehFeedbackType.error
-        ? colors.errorContainer
-        : colors.primaryContainer;
-    final onBadge = type == SafaehFeedbackType.error
-        ? colors.onErrorContainer
-        : colors.onPrimaryContainer;
+    final surfaceColor =
+        appearance.backgroundColor ?? colors.surfaceContainerHigh;
+    final badge = DecoratedBox(
+      decoration: ShapeDecoration(
+        color: statusIcon.backgroundColor ?? accent,
+        shape:
+            statusIcon.shape ??
+            const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(10)),
+            ),
+      ),
+      child: SizedBox.square(
+        dimension: statusIcon.size,
+        child: Icon(
+          icon ?? statusIcon.icon ?? defaultIcon,
+          size: statusIcon.iconSize,
+          color: statusIcon.foregroundColor ?? onAccent,
+        ),
+      ),
+    );
+    final message = Semantics(
+      container: true,
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: DefaultTextStyle(
+          style: (theme.textTheme.bodyMedium ?? const TextStyle())
+              .copyWith(
+                color: colors.onSurface,
+                fontWeight: FontWeight.w500,
+                height: 1.35,
+              )
+              .merge(appearance.textStyle),
+          maxLines: 4,
+          overflow: TextOverflow.ellipsis,
+          child: child,
+        ),
+      ),
+    );
+    final action = trailing == null
+        ? null
+        : TextButtonTheme(
+            data: TextButtonThemeData(
+              style: (appearance.actionStyle ?? const ButtonStyle()).merge(
+                TextButton.styleFrom(
+                  foregroundColor: colors.onSurface,
+                  backgroundColor: Color.alphaBlend(
+                    accent.withValues(alpha: 0.14),
+                    surfaceColor,
+                  ),
+                  minimumSize: const Size(48, 36),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  visualDensity: VisualDensity.standard,
+                  shape: const StadiumBorder(),
+                  textStyle: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            child: trailing!,
+          );
+    final close = onDismiss == null || phone
+        ? null
+        : IconButton(
+            tooltip:
+                Localizations.of<MaterialLocalizations>(
+                  context,
+                  MaterialLocalizations,
+                )?.closeButtonTooltip ??
+                const DefaultMaterialLocalizations().closeButtonTooltip,
+            onPressed: onDismiss,
+            icon: Icon(appearance.closeIcon ?? Icons.close_rounded),
+            style: (appearance.closeButtonStyle ?? const ButtonStyle()).merge(
+              IconButton.styleFrom(
+                foregroundColor: colors.onSurfaceVariant,
+                iconSize: 18,
+                minimumSize: const Size.square(48),
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.standard,
+              ),
+            ),
+          );
 
     return Material(
-      color: colors.surfaceContainerHigh,
+      color: surfaceColor,
       surfaceTintColor: Colors.transparent,
-      elevation: elevation,
-      shadowColor: colors.shadow.withValues(alpha: 0.25),
+      elevation: appearance.elevation ?? elevation,
+      shadowColor:
+          appearance.shadowColor ?? colors.shadow.withValues(alpha: 0.25),
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: borderRadius,
-        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.6)),
-      ),
+      shape:
+          appearance.shape ??
+          RoundedRectangleBorder(
+            borderRadius: borderRadius,
+            side: BorderSide(
+              color: MediaQuery.highContrastOf(context)
+                  ? colors.outline
+                  : colors.outlineVariant.withValues(alpha: 0.6),
+            ),
+          ),
       child: Padding(
-        padding: padding,
-        child: Row(
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(color: badge, shape: BoxShape.circle),
-              child: SizedBox.square(
-                dimension: 28,
-                child: Icon(icon ?? defaultIcon, size: 18, color: onBadge),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: DefaultTextStyle(
-                  style: theme.textTheme.bodyMedium!.copyWith(
-                    color: colors.onSurface,
-                    fontWeight: FontWeight.w500,
-                    height: 1.3,
+        padding: appearance.padding ?? padding,
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              if (statusIcon.visible) ...[badge, const SizedBox(width: 10)],
+              Expanded(child: message),
+              if (action != null) ...[
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.4,
                   ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  child: child,
+                  child: action,
                 ),
-              ),
-            ),
-            if (trailing != null) ...[
-              const SizedBox(width: 6),
-              TextButtonTheme(
-                data: TextButtonThemeData(
-                  style: TextButton.styleFrom(
-                    foregroundColor: accent,
-                    minimumSize: const Size(0, 28),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity: VisualDensity.compact,
-                    textStyle: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                child: trailing!,
-              ),
+              ],
+              ?close,
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -333,17 +484,31 @@ class SafaehFeedbackSurface extends StatelessWidget {
 
 /// Shared toast operations exposed through a small, app-agnostic interface.
 extension SafaehFeedbackContext on BuildContext {
+  SafaehFeedbackStyle get _feedbackStyle =>
+      findAncestorStateOfType<_SafaehFeedbackHostState>()?.widget.style ??
+      const SafaehFeedbackStyle();
+
   /// Shows an informational, success, or error message.
   void showSafaehFeedback(
     String message, {
     SafaehFeedbackType type = SafaehFeedbackType.info,
     Duration duration = const Duration(seconds: 4),
     IconData? icon,
+    SafaehFeedbackStyle? style,
+    SafaehFeedbackMotion? motion,
   }) {
+    if (!mounted) return;
+    final appearance = style ?? _feedbackStyle;
     showSafaehCustomFeedback(
       duration: duration,
-      builder: (context, _) =>
-          SafaehFeedbackSurface(type: type, icon: icon, child: Text(message)),
+      motion: motion,
+      builder: (context, dismiss) => SafaehFeedbackSurface(
+        type: type,
+        icon: icon,
+        style: appearance,
+        onDismiss: dismiss,
+        child: _FeedbackMessage(message),
+      ),
     );
   }
 
@@ -355,20 +520,35 @@ extension SafaehFeedbackContext on BuildContext {
     SafaehFeedbackType type = SafaehFeedbackType.info,
     Duration duration = const Duration(seconds: 8),
     IconData? icon,
+    SafaehFeedbackStyle? style,
+    SafaehFeedbackMotion? motion,
   }) {
+    if (!mounted) return;
+    final appearance = style ?? _feedbackStyle;
+    var actionInvoked = false;
     showSafaehCustomFeedback(
       duration: duration,
+      motion: motion,
       builder: (context, dismiss) => SafaehFeedbackSurface(
         type: type,
         icon: icon,
+        style: appearance,
+        onDismiss: dismiss,
         trailing: TextButton(
           onPressed: () {
+            if (actionInvoked) return;
+            actionInvoked = true;
             dismiss();
             onAction();
           },
-          child: Text(actionLabel),
+          child: Text(
+            actionLabel,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-        child: Text(message),
+        child: _FeedbackMessage(message),
       ),
     );
   }
@@ -377,10 +557,18 @@ extension SafaehFeedbackContext on BuildContext {
   void showSafaehCustomFeedback({
     required SafaehFeedbackBuilder builder,
     Duration duration = const Duration(seconds: 8),
+    SafaehFeedbackMotion? motion,
   }) {
     if (!mounted) return;
     final host = findAncestorStateOfType<_SafaehFeedbackHostState>();
     final feedback = host?._feedback ?? _unhostedFeedback;
+    final transitions = motion ?? host?.widget.motion;
+    final transitionKey = transitions == null
+        ? null
+        : GlobalKey<_FeedbackMotionViewState>();
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(this) ?? false;
+    final useDefaultMotion = transitions == null && !reduceMotion;
+    final listDuration = useDefaultMotion ? null : Duration.zero;
     final root = SafaehNavigatorScope.of(this);
     final overlay =
         Navigator.maybeOf(this, rootNavigator: root)?.overlay ??
@@ -409,38 +597,52 @@ extension SafaehFeedbackContext on BuildContext {
       feedback.pending.remove(dismiss);
       feedback.active.remove(item);
       if (remove && inserted) {
-        removeItem(animate);
+        final view = animate ? transitionKey?.currentState : null;
+        if (view != null) {
+          view.exit(() => removeItem(false));
+        } else {
+          removeItem(animate && useDefaultMotion);
+        }
       } else {
         removeOnInsert = remove;
       }
     }
 
-    Widget buildFeedback(BuildContext context, ToastificationItem _) =>
-        DefaultTextStyle(
-          style: Theme.of(context).textTheme.bodyLarge ?? const TextStyle(),
-          child: Builder(
-            builder: (context) => _FeedbackSwipe(
-              onTap: () => dismiss(),
-              onSwipe: () => dismiss(animate: false),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: builder(context, () => dismiss()),
-              ),
+    Widget buildFeedback(BuildContext context, ToastificationItem _) {
+      final content = DefaultTextStyle(
+        style: Theme.of(context).textTheme.bodyLarge ?? const TextStyle(),
+        child: Builder(
+          builder: (context) => _FeedbackSwipe(
+            onTap: () => dismiss(),
+            onSwipe: () => dismiss(animate: transitions != null),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: builder(context, () => dismiss()),
             ),
           ),
-        );
+        ),
+      );
+      if (transitions == null) return content;
+      return _FeedbackMotionView(
+        key: transitionKey,
+        motion: transitions,
+        child: content,
+      );
+    }
+
     item = manager == null
         ? toastification.showCustom(
             context: this,
             overlayState: overlay,
             builder: buildFeedback,
+            animationDuration: listDuration,
           )
         : manager.showCustom(
             overlayState: overlay!,
             scheduler: SchedulerBinding.instance,
             builder: buildFeedback,
             animationBuilder: null,
-            animationDuration: null,
+            animationDuration: listDuration,
             callbacks: const ToastificationCallbacks(),
           );
     feedback.pending.add(dismiss);
@@ -469,6 +671,344 @@ extension SafaehFeedbackContext on BuildContext {
   }
 }
 
+typedef _FeedbackPose = ({
+  Offset offset,
+  Offset scale,
+  double opacity,
+  double rotation,
+  double reveal,
+});
+
+class _FeedbackMotionView extends StatefulWidget {
+  const _FeedbackMotionView({
+    super.key,
+    required this.motion,
+    required this.child,
+  });
+
+  final SafaehFeedbackMotion motion;
+  final Widget child;
+
+  @override
+  State<_FeedbackMotionView> createState() => _FeedbackMotionViewState();
+}
+
+class _FeedbackMotionViewState extends State<_FeedbackMotionView>
+    with SingleTickerProviderStateMixin {
+  static const _visible = (
+    offset: Offset.zero,
+    scale: Offset(1, 1),
+    opacity: 1.0,
+    rotation: 0.0,
+    reveal: 1.0,
+  );
+
+  late final AnimationController _controller;
+  late _FeedbackPose _from;
+  _FeedbackPose _to = _visible;
+  late Curve _curve;
+  bool _started = false;
+  bool _exiting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this);
+    _from = _target(widget.motion.enter);
+    _curve = widget.motion.enter.curve;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    final duration = safaehResolvedMotion(
+      context,
+      widget.motion.enter.duration,
+    );
+    if (duration <= Duration.zero) {
+      _controller.value = 1;
+    } else {
+      _controller
+        ..duration = duration
+        ..forward();
+    }
+  }
+
+  _FeedbackPose _target(SafaehFeedbackTransition transition) => (
+    offset: transition.offset,
+    scale: transition.axisScale * transition.scale,
+    opacity: transition.opacity,
+    rotation: transition.rotation,
+    reveal: transition.reveal,
+  );
+
+  _FeedbackPose get _pose {
+    final progress = _curve.transform(_controller.value);
+    final scale = Offset.lerp(_from.scale, _to.scale, progress)!;
+    return (
+      offset: Offset.lerp(_from.offset, _to.offset, progress)!,
+      scale: Offset(
+        scale.dx.clamp(0.0, double.infinity),
+        scale.dy.clamp(0.0, double.infinity),
+      ),
+      opacity: (_from.opacity + (_to.opacity - _from.opacity) * progress).clamp(
+        0.0,
+        1.0,
+      ),
+      rotation: _from.rotation + (_to.rotation - _from.rotation) * progress,
+      reveal: (_from.reveal + (_to.reveal - _from.reveal) * progress).clamp(
+        0.0,
+        1.0,
+      ),
+    );
+  }
+
+  void exit(VoidCallback onExited) {
+    final transition = widget.motion.exit;
+    final duration = safaehResolvedMotion(context, transition.duration);
+    if (duration <= Duration.zero) {
+      onExited();
+      return;
+    }
+
+    final from = _pose;
+    setState(() {
+      _exiting = true;
+      _from = from;
+      _to = _target(transition);
+      _curve = transition.curve;
+      _controller.duration = duration;
+    });
+    _controller.forward(from: 0).whenComplete(() {
+      if (mounted) onExited();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: _exiting,
+    child: ExcludeSemantics(
+      excluding: _exiting,
+      child: AnimatedBuilder(
+        animation: _controller,
+        child: RepaintBoundary(child: widget.child),
+        builder: (context, child) {
+          final pose = _pose;
+          return FadeTransition(
+            opacity: AlwaysStoppedAnimation(pose.opacity),
+            child: FractionalTranslation(
+              translation: pose.offset,
+              child: ClipRect(
+                clipBehavior: pose.reveal < 1 ? Clip.hardEdge : Clip.none,
+                clipper: pose.reveal < 1
+                    ? _FeedbackRevealClipper(
+                        pose.reveal,
+                        Directionality.of(context),
+                      )
+                    : null,
+                child: Transform.rotate(
+                  angle: pose.rotation,
+                  child: Transform.scale(
+                    scaleX: pose.scale.dx,
+                    scaleY: pose.scale.dy,
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class _FeedbackRevealClipper extends CustomClipper<Rect> {
+  const _FeedbackRevealClipper(this.fraction, this.direction);
+
+  final double fraction;
+  final TextDirection direction;
+
+  @override
+  Rect getClip(Size size) {
+    final width = size.width * fraction;
+    final left = direction == TextDirection.rtl ? size.width - width : 0.0;
+    return Rect.fromLTWH(left, 0, width, size.height);
+  }
+
+  @override
+  bool shouldReclip(_FeedbackRevealClipper oldClipper) =>
+      fraction != oldClipper.fraction || direction != oldClipper.direction;
+}
+
+class _FeedbackMessage extends StatelessWidget {
+  const _FeedbackMessage(this.message);
+
+  final String message;
+  static final _lineBreaks = RegExp(r'[\r\n]+');
+
+  @override
+  Widget build(BuildContext context) {
+    final text = message.replaceAll(_lineBreaks, ' ');
+    final resting = Text(
+      text,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (SafaehTheme.of(context).isWide(context) ||
+        MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context)) {
+      return resting;
+    }
+
+    final direction = Directionality.of(context);
+    final style = DefaultTextStyle.of(context).style;
+    final scaler = MediaQuery.textScalerOf(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          maxLines: 1,
+          textDirection: direction,
+          textScaler: scaler,
+          locale: locale,
+        )..layout();
+        final naturalWidth = painter.width;
+        final height = painter.height;
+        painter.dispose();
+        if (naturalWidth <= constraints.maxWidth || constraints.maxWidth <= 0) {
+          return resting;
+        }
+        final width = naturalWidth.ceilToDouble();
+
+        return Semantics(
+          label: message,
+          excludeSemantics: true,
+          child: RepaintBoundary(
+            child: _ScrollingFeedbackMessage(
+              text: text,
+              resting: resting,
+              width: width,
+              height: height,
+              distance: width - constraints.maxWidth,
+              direction: direction,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// A phone toast only ticks while there is an overflowing message on screen.
+// The stationary label uses an ellipsis. One clipped label glides between its
+// start and end so its semantics and reading order do not change.
+class _ScrollingFeedbackMessage extends StatefulWidget {
+  const _ScrollingFeedbackMessage({
+    required this.text,
+    required this.resting,
+    required this.width,
+    required this.height,
+    required this.distance,
+    required this.direction,
+  });
+
+  final String text;
+  final Text resting;
+  final double width;
+  final double height;
+  final double distance;
+  final TextDirection direction;
+
+  @override
+  State<_ScrollingFeedbackMessage> createState() =>
+      _ScrollingFeedbackMessageState();
+}
+
+class _ScrollingFeedbackMessageState extends State<_ScrollingFeedbackMessage>
+    with SingleTickerProviderStateMixin {
+  static const _pause = Duration(milliseconds: 750);
+  static const _pixelsPerSecond = 28.0;
+  late final AnimationController _controller;
+  late int _travelMicros;
+  late Duration _period;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this);
+    _startScrolling();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ScrollingFeedbackMessage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.distance != widget.distance ||
+        oldWidget.text != widget.text ||
+        oldWidget.direction != widget.direction) {
+      _startScrolling();
+    }
+  }
+
+  void _startScrolling() {
+    _travelMicros =
+        (widget.distance * Duration.microsecondsPerSecond / _pixelsPerSecond)
+            .ceil();
+    _period = Duration(microseconds: _travelMicros + 2 * _pause.inMicroseconds);
+    _controller
+      ..value = 0
+      ..repeat(period: _period, reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller,
+    child: OverflowBox(
+      alignment: AlignmentDirectional.centerStart,
+      minWidth: widget.width,
+      maxWidth: widget.width,
+      child: Text(
+        widget.text,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.clip,
+      ),
+    ),
+    builder: (context, child) {
+      final elapsed = _controller.value * _period.inMicroseconds;
+      final progress = ((elapsed - _pause.inMicroseconds) / _travelMicros)
+          .clamp(0.0, 1.0);
+      if (progress == 0) return widget.resting;
+      final sign = widget.direction == TextDirection.rtl ? 1 : -1;
+      return ClipRect(
+        child: SizedBox(
+          height: widget.height,
+          child: Transform.translate(
+            offset: Offset(sign * widget.distance * progress, 0),
+            child: child,
+          ),
+        ),
+      );
+    },
+  );
+}
+
 /// Closes feedback on a tap or a swipe in any direction.
 ///
 /// The toast sits in a vertical list, so a drag recognizer loses that arena.
@@ -491,18 +1031,22 @@ class _FeedbackSwipe extends StatefulWidget {
 
 class _FeedbackSwipeState extends State<_FeedbackSwipe> {
   Offset _offset = Offset.zero;
+  int? _pointer;
   Offset? _start;
   VelocityTracker? _tracker;
 
   static const _dismissDistance = 36.0;
 
   void _down(PointerDownEvent event) {
+    if (_pointer != null) return;
+    _pointer = event.pointer;
     _start = event.position;
     _tracker = VelocityTracker.withKind(event.kind)
       ..addPosition(event.timeStamp, event.position);
   }
 
   void _move(PointerMoveEvent event) {
+    if (event.pointer != _pointer) return;
     final start = _start;
     if (start == null) return;
     _tracker?.addPosition(event.timeStamp, event.position);
@@ -510,8 +1054,10 @@ class _FeedbackSwipeState extends State<_FeedbackSwipe> {
   }
 
   void _up(PointerUpEvent event) {
+    if (event.pointer != _pointer) return;
     final start = _start;
     final tracker = _tracker;
+    _pointer = null;
     _start = null;
     _tracker = null;
     if (start == null) return;
@@ -526,7 +1072,9 @@ class _FeedbackSwipeState extends State<_FeedbackSwipe> {
     setState(() => _offset = Offset.zero);
   }
 
-  void _cancel(PointerCancelEvent _) {
+  void _cancel(PointerCancelEvent event) {
+    if (event.pointer != _pointer) return;
+    _pointer = null;
     _start = null;
     _tracker = null;
     if (_offset == Offset.zero) return;

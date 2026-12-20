@@ -216,13 +216,56 @@ void main() {
       'Meta',
     );
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(feedback, findsOneWidget);
     await tester.tap(find.text('Meta chip').hitTestable());
     await tester.pumpAndSettle();
     expect(find.byType(SafaehMetaChip), findsOneWidget);
     expect(feedback, findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('feedback preview applies the selected effect and curve', (
+    tester,
+  ) async {
+    await openStory(tester, 'feedback/feedback/default');
+    final state = stateOf(tester);
+    setting(state, 'knobs', 'Message', 'Saved');
+    setting(state, 'knobs', 'Custom motion', 'true');
+    await tester.pumpAndSettle();
+    setting(state, 'knobs', 'Enter effect', 'Reveal');
+    setting(state, 'knobs', 'Enter curve', 'Linear');
+    setting(state, 'knobs', 'Enter duration (ms)', '600');
+    setting(state, 'knobs', 'Exit effect', 'Roll');
+    await tester.pumpAndSettle();
+
+    final button = find.descendant(
+      of: find.byType(StoryPage),
+      matching: find.byType(m.FilledButton),
+    );
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    final feedback = find.byType(SafaehFeedbackSurface);
+    final reveal = find
+        .ancestor(
+          of: feedback,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ClipRect && widget.clipper != null,
+          ),
+        )
+        .first;
+    final size = tester.getSize(reveal);
+    final clip = tester.widget<ClipRect>(reveal).clipper!.getClip(size);
+    expect(clip.width / size.width, closeTo(0.25, 0.01));
+    await tester.pumpAndSettle();
+
+    tester.element(button).dismissSafaehFeedbacks();
+    await tester.pumpAndSettle();
+    expect(feedback, findsNothing);
   });
 
   for (final path in [

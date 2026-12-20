@@ -38,7 +38,9 @@ Use `SafaehAnchoredDropdownChip<T>` for a compact, immediate choice attached to
 a trigger, such as sort order or a short list of filter values. Use
 `SafaehAnchoredDropdownChip<T>.scrollable` when more choices should stay
 anchored. The panel scrolls when the rows exceed `maxHeight` (240 logical
-pixels by default), and Safaeh further limits it to the available space. Use
+pixels by default), and Safaeh further limits it to the available space. The
+scrollbar sits in a gutter at the trailing edge of the panel. The edges fade
+where more choices are available to scroll to. Use
 `SafaehAnchoredToggleDropdownChip<T>` for independent checkbox choices. Pass
 the checked values as `selectedValues` and update them in `onToggled`. Changes
 take effect immediately and the menu stays open for further toggles.
@@ -50,18 +52,61 @@ step. For a custom anchored panel with richer content, use `showSafaehAnchored`.
 Pass the current value as `selected`, its localized text as `label`, and a
 localized label for each `SafaehDropdownOption<T>`. Update the host state in
 `onSelected` so the trigger label and highlighted row reflect the new value.
+On open, the single-choice menu starts on a whole row and focuses the current
+choice.
+The highlighted row exposes its selection to assistive technology.
 Safaeh handles anchoring, menu spacing, and dismissal. Keep automatic width
 sizing for standard chips. Set `expand: true` inside a width-constrained parent
-when the trigger should fill the available space. For `iconOnly: true`, keep
-the `label` meaningful because it becomes the tooltip.
+when the trigger should fill the available space. The default trigger label
+fits up to two lines and the tooltip displays the full label. For
+`iconOnly: true`, the label also supplies the accessible name.
 
 The dropdown uses the host's Material colors and typography. Use
 `labelBuilder` for custom text rendering and the selected-row color options
-for app-specific accents. In Widgetbook, open **Controls → Dropdown → Scrollable**,
-scroll to a later choice, select it, and reopen the menu to check its highlight.
-In **Controls → Dropdown → Toggles**, change two choices without reopening the
-menu. Also check outside tap dismissal, keyboard selection, and menu placement
-at narrow widths and in RTL.
+for app-specific accents. Pass a `SafaehDropdownStyle` to either dropdown
+variant to customize the trigger, panel, and rows together. For example:
+
+```dart
+final colors = Theme.of(context).colorScheme;
+final dropdownStyle = SafaehDropdownStyle(
+  closedTrigger: SafaehDropdownTriggerStyle(
+    backgroundColor: colors.primaryContainer,
+    iconColor: colors.onPrimaryContainer,
+    labelStyle: TextStyle(color: colors.onPrimaryContainer),
+    shape: const StadiumBorder(),
+  ),
+  openTrigger: SafaehDropdownTriggerStyle(
+    backgroundColor: colors.primary,
+    iconColor: colors.onPrimary,
+    labelStyle: TextStyle(color: colors.onPrimary),
+    indicatorIcon: Icons.close_rounded,
+  ),
+  panel: SafaehDropdownPanelStyle(
+    backgroundColor: colors.surfaceContainerLowest,
+    elevation: 4,
+    optionSpacing: 8,
+  ),
+  selectedOptionStyle: ButtonStyle(
+    backgroundColor: WidgetStatePropertyAll(colors.secondaryContainer),
+    foregroundColor: WidgetStatePropertyAll(colors.onSecondaryContainer),
+  ),
+);
+```
+
+Pass the object as `style: dropdownStyle`. Open trigger properties inherit
+from the closed trigger. For an icon-only trigger, use the trigger style's
+`icon` to change the glyph. Apply a shared Material `ButtonStyle` with
+`optionStyle` and override it for the current choice with
+`selectedOptionStyle`. Explicit row styling takes precedence over the
+selected-row color parameters. Use `ButtonStyle.foregroundColor` for row text
+color and `ButtonStyle.side` for the row border. The panel style also controls
+padding, scrollbar clearance, and fade extent and opacity.
+
+In Widgetbook, turn on **Custom styling** under **Controls → Dropdown → Default**.
+In **Scrollable**, scroll to a later choice, select it, and reopen the menu to
+check its highlight. In **Toggles**, change two choices in one visit. Also
+check outside tap dismissal, keyboard selection, and menu placement at narrow
+widths and in RTL.
 
 ## Onboarding design seam
 
@@ -308,6 +353,53 @@ navigator when there is no scope.
 Wrap each independent feedback surface in `SafaehFeedbackHost`. Its feedback
 queue and timers belong to that host. Call `dismissSafaehFeedbacks` from within
 the host whose messages you want to clear.
+
+The standard feedback helpers keep the message and action on one line. On
+phone widths, users can tap or swipe to dismiss. Wider layouts also show a
+localized close button. An overflowing phone message starts with an ellipsis
+and slowly slides back and forth while the toast is visible. Reduced motion
+and accessible navigation use the stationary ellipsis. Assistive technology
+receives the complete message through its live region.
+
+Set a default `SafaehFeedbackStyle` on `SafaehFeedbackHost`, or pass one as
+`style` to either standard feedback helper or to `SafaehFeedbackSurface` for
+one message. Customize the background, shape, shadow, padding, and text. Use
+`SafaehFeedbackIconStyle` to set the status glyph, badge colors, size, shape,
+or visibility. Use Material `ButtonStyle` for `actionStyle` and
+`closeButtonStyle`, and set `closeIcon` to replace the close glyph.
+Success and error badges use the host's `SafaehStatusColors` by default.
+Pass `onDismiss` to a custom surface to enable the same close control.
+
+Use `SafaehFeedbackMotion` on the host or pass it as `motion` to a feedback
+helper for an individual message. Choose any of the 20 `SafaehFeedbackEffect`
+presets for either phase. The presets have their own durations and curves, and
+either can be overridden.
+
+```dart
+final feedbackMotion = SafaehFeedbackMotion(
+  enter: SafaehFeedbackEffect.pop.enter(),
+  exit: SafaehFeedbackEffect.slideLeft.exit(
+    duration: const Duration(milliseconds: 160),
+    curve: Curves.easeIn,
+  ),
+);
+```
+
+The presets include Fade, Slide from or toward each of the four edges, Diagonal
+Rise, Diagonal Drop, Grow, Shrink, Pop, Elastic, Bounce, Float, Tilt Left,
+Tilt Right, Horizontal Fold, Vertical Fold, Stretch, Roll, and Reveal. Reveal
+clips from the leading edge in both text directions.
+
+Build a `SafaehFeedbackTransition` directly to customize the offset, uniform
+or per-axis scale, rotation, opacity, and reveal width. The offset is a
+fraction of the toast's size and rotation is in radians. A zero duration
+skips that transition. Swipes play the exit from the release position. Reduced
+motion skips both phases.
+
+In Widgetbook, open **Feedback → Feedback → Default** to try **Custom styling**
+and **Custom motion**. Pick the effect, curve, and duration separately for
+each phase. Use a narrow viewport and **Keep open** to preview a long message's
+full loop and swipe to dismiss.
 
 ## Sidenav
 
