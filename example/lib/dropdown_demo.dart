@@ -35,11 +35,13 @@ class DropdownChoiceDemo extends StatefulWidget {
     required this.t,
     this.expanded = false,
     this.iconOnly = false,
+    this.style = const SafaehDropdownStyle(),
   });
 
   final String Function(String key) t;
   final bool expanded;
   final bool iconOnly;
+  final SafaehDropdownStyle style;
   @override
   State<DropdownChoiceDemo> createState() => _DropdownChoiceDemoState();
 }
@@ -65,6 +67,7 @@ class _DropdownChoiceDemoState extends State<DropdownChoiceDemo> {
     selected: _selected,
     expand: widget.expanded,
     iconOnly: widget.iconOnly,
+    style: widget.style,
     onSelected: (value) => setState(() => _selected = value),
   );
 }

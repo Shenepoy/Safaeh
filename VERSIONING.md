@@ -24,7 +24,7 @@ Prefer **pub.dev**:
 
 ```yaml
 dependencies:
-  safaeh: ^1.6.0
+  safaeh: ^1.7.0
 ```
 
 Or pin a **git tag** (not `main` or a raw commit):
@@ -34,7 +34,7 @@ dependencies:
   safaeh:
     git:
       url: https://github.com/Shenepoy/Safaeh.git
-      ref: v1.6.0
+      ref: v1.7.0
 ```
 
 ## Release checklist

@@ -463,8 +463,14 @@ void main() {
     );
     expect(find.byType(SafaehFeedbackHost), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('feedback_success_button')));
-    await tester.pumpAndSettle();
+    Future<void> showToast(String key) async {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await showToast('feedback_success_button');
     expect(
       find.text(
         'The shared surface confirms a completed action.',
@@ -475,8 +481,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('feedback_dismiss_button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('feedback_action_button')));
-    await tester.pumpAndSettle();
+    await showToast('feedback_action_button');
     await tester.tap(find.text('Undo', skipOffstage: false));
     await tester.pumpAndSettle();
     expect(
